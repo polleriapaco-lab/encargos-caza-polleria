@@ -1215,7 +1215,7 @@ svg {
             const price=basePrices[animal.name+'|'+p.name]??'';
             const item=document.createElement('div');item.className='prep-item';
             const shownPrice=price===''?'Escribir precio':money(price)+'/pieza';
-            item.innerHTML='<div class="prep-head"><span class="prep-icon">'+p.icon+'</span><strong>'+p.name+'</strong></div><div class="prep-counter"><button type="button" class="btn prep-minus" aria-label="Quitar una pieza">−</button><input class="form-control pieces" type="number" min="0" max="'+animal.qty+'" step="1" value="0" aria-label="Piezas para '+p.name+'"><button type="button" class="btn prep-plus" aria-label="Añadir una pieza">＋</button></div><button type="button" class="btn all-pieces">PONER TODAS LAS QUE QUEDAN</button><details class="price-details"><summary>💶 <span class="price-label">'+shownPrice+'</span> · Cambiar precio</summary><label class="form-label prep-price">Precio por pieza (€)<input class="form-control price" type="number" min="0" step="0.10" value="'+price+'"></label></details>'+(p.name==='Otros'?'<input class="form-control other-prep" hidden placeholder="Escriba la preparación">':'');
+            item.innerHTML='<div class="prep-head"><span class="prep-icon">'+p.icon+'</span><strong>'+p.name+'</strong></div><div class="prep-counter"><button type="button" class="btn prep-minus" aria-label="Quitar una pieza">−</button><input class="form-control pieces" type="number" min="0" max="'+animal.qty+'" step="1" value="0" aria-label="Piezas para '+p.name+'"><button type="button" class="btn prep-plus" aria-label="Añadir una pieza">＋</button></div><button type="button" class="btn all-pieces">PONER TODAS LAS QUE QUEDAN</button><details class="price-details"><summary>💶 <span class="price-label">'+shownPrice+'</span> · Cambiar precio</summary><label class="form-label prep-price">Precio por pieza (€)<input class="form-control price" type="number" min="0" step="0.01" value="'+price+'"></label></details>'+(p.name==='Otros'?'<input class="form-control other-prep" hidden placeholder="Escriba la preparación">':'');
             const pieces=item.querySelector('.pieces'),priceField=item.querySelector('.price');
             const update=()=>updateAllocation(block,pieces);
             item.querySelector('.prep-minus').onclick=()=>{pieces.value=Math.max(0,Number(pieces.value)-1);update();};
@@ -1272,8 +1272,8 @@ svg {
           const received=Number(block.dataset.received),animal=block.dataset.animal;
           let assigned=0;
           block.querySelectorAll('.prep-item').forEach((item,i)=>{
-            const qty=Number(item.querySelector('.pieces').value)||0,price=Number(item.querySelector('.price').value)||0;
-            if(qty>0){let prep=preps[i].name;if(prep==='Otros')prep=item.querySelector('.other-prep').value.trim()||'Preparación especial';out.push({animal,prep,qty,price,subtotal:qty*price});assigned+=qty;}
+            const qty=Number(item.querySelector('.pieces').value)||0,price=parsePrice(item.querySelector('.price').value);
+            if(qty>0){let prep=preps[i].name;if(prep==='Otros')prep=item.querySelector('.other-prep').value.trim()||'Preparación especial';out.push({animal,prep,qty,price,prepIndex:i,subtotal:lineSubtotal(qty,price)});assigned+=qty;}
           });
           if(assigned!==received){valid=false;problem=animal+': ha asignado '+assigned+' de '+received+' piezas.';}
         });
@@ -1288,18 +1288,64 @@ svg {
       const shop='LA POLLERÍA 2.0\nMercado de Chamartín · Puestos 61-62 · Planta alta\n28016 Madrid\nTeléfono: 91 457 15 89';
       const safety='⚠️ AVISO IMPORTANTE SOBRE LA CONSERVACIÓN DE SU CAZA\n\nLa caza es un producto fresco y debe mantenerse refrigerada desde que llegue a casa después de la jornada. Recomendamos eviscerar las piezas en el campo para facilitar su enfriamiento y evitar fermentaciones o la posible aparición de huevos y larvas de mosca.\n\nRecuerde que una terraza no sustituye a una nevera. Si las piezas no se han eviscerado en el campo, recomendamos enfriarlas inmediatamente. Puede introducirlas brevemente en el congelador para bajar su temperatura antes de conservarlas correctamente refrigeradas.\n\nCualquier pieza sin eviscerar, mal conservada, con signos de fermentación o que no se encuentre en condiciones adecuadas será descartada y no se destinará al consumo.\n\nMuchas gracias por su comprensión.';
       function nextNumber(){const year=new Date().getFullYear(),max=orders.filter(o=>String(o.number).startsWith('C'+year+'-')).map(o=>Number(o.number.split('-').pop())||0);return'C'+year+'-'+String((max.length?Math.max(...max):0)+1).padStart(3,'0');}
+      function parsePrice(value){
+        const decimal=value.trim().replace(',','.');
+        return /^\d+(?:\.\d{1,2})?$/.test(decimal)&&Number.isSafeInteger(Math.round(Number(decimal)*100))
+          ?Number(decimal):null;
+      }
+
+      function lineSubtotal(qty,price){
+        return qty*Math.round((price??0)*100)/100;
+      }
+
+      function askLinePrice(line){
+        const value=prompt('Precio por pieza (€) · '+line.animal+' · '+line.prep,line.price??'');
+        if(value===null)return null;
+        const price=parsePrice(value);
+        if(price===null)alert('Escribe un precio válido, por ejemplo 8,50. Usa 0 si no se cobra.');
+        return price;
+      }
+
       function total(){return lines.reduce((s,x)=>s+x.subtotal,0);}
       function confirmation(name,received,pickup){
         return'Hola, '+name+'.\n\nLe confirmamos la recepción de su encargo nº '+currentNumber+'.\n\nANIMALES ENTREGADOS:\n'+received.map(x=>'• '+x.qty+' '+x.name).join('\n')+'\n\nFORMA DE PREPARACIÓN E IMPORTES:\n'+lines.map(x=>'• '+x.qty+' '+x.animal+' · '+x.prep+' × '+money(x.price)+' = '+money(x.subtotal)).join('\n')+'\n\nIMPORTE TOTAL: '+money(total())+'\n\nFecha prevista de recogida: '+pretty(pickup)+'.\n\n'+safety+'\n\n'+shop;
       }
 
-      root.querySelector('#to-summary').onclick=()=>{
+      function renderSummary(){
         const pickup=root.querySelector('#pickup-date').value;if(!pickup){alert('Indique la fecha prevista de recogida.');return;}
         const name=root.querySelector('#client-name').value.trim()||'Cliente',phone=root.querySelector('#client-phone').value.trim()||'Sin teléfono',received=receivedAnimals();
-        currentNumber=editingOrder?.number||nextNumber();currentMessage=confirmation(name,received,pickup);
-        root.querySelector('#summary').innerHTML='<div class="summary-row"><span class="text-muted">Encargo</span><strong>'+currentNumber+'</strong></div><div class="summary-row"><span class="text-muted">Cliente</span><span>'+name+' · '+phone+'</span></div><div class="summary-row"><span class="text-muted">Entregado</span><span>'+received.map(x=>x.qty+' '+x.name).join('<br>')+'</span></div><div class="summary-row"><span class="text-muted">Preparación</span><span>'+lines.map(x=>x.qty+' '+x.animal+' · '+x.prep+' · '+money(x.subtotal)).join('<br>')+'</span></div><div class="summary-row"><span class="text-muted">Total</span><strong>'+money(total())+'</strong></div><div class="summary-row"><span class="text-muted">Recogida</span><strong>'+pretty(pickup)+'</strong></div>';
-        root.querySelector('#whatsapp-preview').textContent=editingOrder?'Los cambios se guardarán sin abrir WhatsApp.':currentMessage;root.querySelector('#confirm-order').textContent=editingOrder?'Guardar cambios':'Guardar y abrir WhatsApp';go(5);
-      };
+        currentNumber=editingOrder?.number||nextNumber();
+        const missingPrice=lines.some(x=>x.price===null);
+        currentMessage=missingPrice?'':confirmation(name,received,pickup);
+        root.querySelector('#summary').innerHTML='<div class="summary-row"><span class="text-muted">Encargo</span><strong>'+currentNumber+'</strong></div><div class="summary-row"><span class="text-muted">Cliente</span><span>'+name+' · '+phone+'</span></div><div class="summary-row"><span class="text-muted">Entregado</span><span>'+received.map(x=>x.qty+' '+x.name).join('<br>')+'</span></div><div class="summary-row"><span class="text-muted">Preparación</span><span>'+'<div id="summary-prices"></div>'+'</span></div><div class="summary-row"><span class="text-muted">Total</span><strong>'+money(total())+'</strong></div><div class="summary-row"><span class="text-muted">Recogida</span><strong>'+pretty(pickup)+'</strong></div>';
+        const prices=root.querySelector('#summary-prices');
+        lines.forEach(line=>{
+          const row=document.createElement('div'),detail=document.createElement('span'),button=document.createElement('button');
+          detail.textContent=line.qty+' '+line.animal+' · '+line.prep+' · '+(line.price===null?'Falta precio':money(line.price)+'/pieza · '+money(line.subtotal));
+          button.type='button';
+          button.className='btn';
+          button.textContent=line.price===null?'Añadir precio':'Cambiar precio';
+          button.onclick=()=>{
+            const price=askLinePrice(line);
+            if(price===null)return;
+            line.price=price;
+            line.subtotal=lineSubtotal(line.qty,price);
+            const block=[...root.querySelectorAll('.prep-block')].find(x=>x.dataset.animal===line.animal);
+            const item=[...block.querySelectorAll('.prep-item')][line.prepIndex];
+            item.querySelector('.price').value=price;
+            item.querySelector('.price-label').textContent=money(price)+'/pieza';
+            renderSummary();
+          };
+          row.append(detail,button);
+          prices.appendChild(row);
+        });
+        root.querySelector('#whatsapp-preview').textContent=missingPrice?'Añade precio a las preparaciones pendientes para cerrar la cuenta.':editingOrder?'Los cambios se guardarán sin abrir WhatsApp.':currentMessage;
+        const confirmOrder=root.querySelector('#confirm-order');
+        confirmOrder.textContent=editingOrder?'Guardar cambios':'Guardar y abrir WhatsApp';
+        confirmOrder.disabled=missingPrice;
+        go(5);
+      }
+      root.querySelector('#to-summary').onclick=renderSummary;
 
       const openWhatsApp=(phone,message)=>{let n=phone.replace(/\D/g,'');if(n.length===9)n='34'+n;if(!n){alert(message);return;}window.location.href='https://wa.me/'+n+'?text='+encodeURIComponent(message);};
       function providerSummary(){
@@ -1320,8 +1366,9 @@ svg {
       }
       root.querySelector('#send-provider').onclick=providerSummary;
       root.querySelector('#confirm-order').onclick=()=>{
+        if(lines.some(x=>x.price===null))return;
         const paymentStatus=root.querySelector('#payment-status').value;
-        const order={number:currentNumber,name:root.querySelector('#client-name').value.trim()||'Cliente',phone:root.querySelector('#client-phone').value.trim(),received:receivedAnimals(),lines:lines.map(x=>({...x,status:'Pendiente',preparedNotifiedAt:null,deliveredAt:null})),receivedDate:root.querySelector('#received-date').value,pickupDate:root.querySelector('#pickup-date').value,paymentStatus,paid:paymentStatus==='Pagado'?total():(Number(root.querySelector('#paid-amount').value)||0),status:'Recibido',total:total(),preparedNotifiedAt:null};
+        const order={number:currentNumber,name:root.querySelector('#client-name').value.trim()||'Cliente',phone:root.querySelector('#client-phone').value.trim(),received:receivedAnimals(),lines:lines.map(({prepIndex,...x})=>({...x,status:'Pendiente',preparedNotifiedAt:null,deliveredAt:null})),receivedDate:root.querySelector('#received-date').value,pickupDate:root.querySelector('#pickup-date').value,paymentStatus,paid:paymentStatus==='Pagado'?total():(Number(root.querySelector('#paid-amount').value)||0),status:'Recibido',total:total(),preparedNotifiedAt:null};
         if(editingOrder){
           const index=orders.indexOf(editingOrder);
           if(index<0||!canCorrect(editingOrder)){alert('Este encargo ya no se puede modificar.');return;}
@@ -1397,6 +1444,22 @@ svg {
             if(ready)ready.onclick=()=>{x.status='Preparado';refreshOrderStatus(o);save();renderOrders();};
             if(deliver)deliver.onclick=()=>{x.status='Entregado';x.deliveredAt=new Date().toISOString();refreshOrderStatus(o);save();renderOrders();};
             if(undo)undo.onclick=()=>{x.status='Pendiente';x.preparedNotifiedAt=null;refreshOrderStatus(o);save();renderOrders();};
+            if(x.status!=='Entregado'){
+              const changePrice=document.createElement('button');
+              changePrice.type='button';
+              changePrice.className='btn';
+              changePrice.textContent=x.price?'Cambiar precio':'Revisar precio';
+              changePrice.onclick=()=>{
+                const price=askLinePrice(x);
+                if(price===null)return;
+                x.price=price;
+                x.subtotal=lineSubtotal(x.qty,price);
+                o.total=o.lines.reduce((sum,item)=>sum+item.subtotal,0);
+                if(o.paymentStatus==='Pagado'&&o.paid<o.total)o.paymentStatus=o.paid>0?'Señal entregada':'Pendiente';
+                save();renderOrders();
+              };
+              line.querySelector('.line-actions').prepend(changePrice);
+            }
             lineBox.appendChild(line);
           });
           const notify=row.querySelector('.notify');
